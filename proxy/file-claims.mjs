@@ -15,15 +15,23 @@ export function fileEditClaims(text) {
     if (marker) { fence = marker[1]; return ''; }
     return line;
   }).join('\n');
-  const pattern = /(?:^|[.!?\n]\s*)(?:I\s+|we\s+)?(?:updated|edited|modified|changed)\s+(?:the\s+file\s+)?`([^`\n]+)`/gi;
+  // A claim starts a sentence, a line or a list item ("- ", "* ", "1. "),
+  // optionally in bold, and may name its subject ("I", "I've", "we have")
+  // and an adverb ("also", "just"). It can list several files:
+  // "Updated `a.js`, `b.js` and `c.js`".
+  const pattern = new RegExp(String.raw`(?:^|[.!?:\n])[ \t]*(?:[-*+][ \t]+|\d+[.)][ \t]+)?(?:\*\*|__)?`
+    + String.raw`(?:(?:I|we)(?:'ve|\s+have)?\s+)?(?:(?:also|just|then|now|finally|successfully)\s+)?`
+    + String.raw`(?:updated|edited|modified|changed|created|wrote|rewrote)(?:\*\*|__)?\s+(?:the\s+)?(?:files?\s+)?`
+    + String.raw`(\x60[^\x60\n]+\x60(?:\s*(?:,\s*(?:and\s+)?|and\s+)\x60[^\x60\n]+\x60)*)`, 'gim');
   for (const match of text.matchAll(pattern)) {
     // The rest of this sentence can turn an apparent claim into a question
     // or a conditional; do not present those as completed edits.
     const suffix = text.slice(match.index + match[0].length).split(/[.!\n]/, 1)[0];
     if (/\?|\b(?:if|unless|when|would|could|should|might|may)\b/i.test(suffix)) continue;
-    const path = match[1];
-    if (!/^[\w./-]+$/.test(path) || path.startsWith('/') || path.split('/').includes('..') || !path.includes('.')) continue;
-    claims.push(path.replace(/^\.\//, ''));
+    for (const [, path] of match[1].matchAll(/`([^`\n]+)`/g)) {
+      if (!/^[\w./-]+$/.test(path) || path.startsWith('/') || path.split('/').includes('..') || !path.includes('.')) continue;
+      claims.push(path.replace(/^\.\//, ''));
+    }
   }
   return [...new Set(claims)];
 }
