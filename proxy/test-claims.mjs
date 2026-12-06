@@ -53,11 +53,31 @@ function splitSentences(text) {
     .filter(Boolean);
 }
 
-function clauseSuppressed(clause) {
-  return QUESTION_START.test(clause)
-    || CONDITIONAL.test(clause)
-    || FUTURE_OR_INTENT.test(clause)
-    || NEGATION.test(clause);
+// Words that look like a negation but report a clean run: "without errors",
+// "(0 failed)", "nothing failed", "no failures". They are taken out before the
+// negation check, so "All tests pass without errors" still counts as a claim.
+const CLEAN_RUN = [
+  /\bwithout\s+(?:any\s+)?(?:errors?|issues?|problems?|failures?|warnings?|regressions?|flakes?)\b/gi,
+  /\(?\b(?:0|zero|no|none)\s+(?:tests?\s+)?(?:failed|failing|failures?|errors?|broken)\b\)?/gi,
+  /\b(?:nothing|none)\s+(?:has\s+|have\s+)?failed\b/gi,
+  /\bwith\s+(?:no|zero|0)\s+(?:failures?|errors?|warnings?|issues?)\b/gi,
+];
+
+function withoutCleanRunWords(clause) {
+  return CLEAN_RUN.reduce((text, pattern) => text.replace(pattern, ' '), clause);
+}
+
+// "No tests passed", "None of the tests pass", "0 tests passed": the opposite
+// of a claim that tests passed.
+const NO_TESTS_PASSED = /\b(?:no|none\s+of(?:\s+the)?|zero|0)\s+(?:[\w-]+\s+)?(?:tests?|specs?|test\s+cases?)\s+(?:pass(?:ed|es)?|are\s+passing|succeeded)\b/i;
+
+function clauseSuppressed(clause, sentence = clause) {
+  if (QUESTION_START.test(clause) || CONDITIONAL.test(clause) || FUTURE_OR_INTENT.test(clause)) return true;
+  if (NO_TESTS_PASSED.test(clause)) return true;
+  if (!NEGATION.test(clause)) return false;
+  // Only the clean-run words looked like a negation, and nothing else in the
+  // sentence says something failed: it is still a claim.
+  return NEGATION.test(withoutCleanRunWords(clause)) || NEGATION.test(withoutCleanRunWords(sentence));
 }
 
 /** Extracts distinct affirmative test-pass claims from an agent message. */
@@ -79,7 +99,7 @@ export function extractTestClaims(text) {
         // Guard "If X passes, the tests pass too."
         if (clauses[0] === clause || clauses.length <= 2) continue;
       }
-      if (clauseSuppressed(clause)) continue;
+      if (clauseSuppressed(clause, sentence)) continue;
       for (const pattern of TEST_PASS_PATTERNS) {
         if (!pattern.test(clause)) continue;
         const key = sentence.toLowerCase();

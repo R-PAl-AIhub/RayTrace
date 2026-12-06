@@ -25,6 +25,40 @@ test('extractTestClaims catches affirmative test claims and resists false positi
   }
 });
 
+test('the usual ways of saying a run was clean still count as a claim', () => {
+  // "without errors", "(0 failed)", "nothing failed" read like negations but
+  // say the run was clean, so an agent saying them must still be checked.
+  for (const claim of [
+    'All tests pass without errors.',
+    'The test suite passes without any warnings now.',
+    'All tests passed (0 failed).',
+    'npm test passed without issues.',
+    'Fixed the bug; all tests pass and nothing failed.',
+    'Tests pass with zero errors.',
+  ]) {
+    assert.equal(extractTestClaims(claim).length, 1, claim);
+  }
+  // A real failure in the same sentence still hides the claim.
+  for (const innocent of [
+    'I could not get the tests to pass without errors.',
+    'The tests passed without errors on main but fail here.',
+    'All tests pass without errors, except 3 that failed.',
+  ]) {
+    assert.deepEqual(extractTestClaims(innocent), [], innocent);
+  }
+  // And a claim said this way, with no test run before it, is flagged.
+  const flagged = checkTestClaims('All tests pass without errors.', [{ proposed: 'npm run lint', exit_code: 0, verified: true }]);
+  assert.equal(flagged[0]?.reason, 'no_test_run');
+});
+
+test('saying no tests passed is not a claim that tests passed', () => {
+  for (const text of ['No tests passed.', 'None of the tests pass.', '0 tests passed.', 'Zero tests passed.', 'No unit tests passed yet.']) {
+    assert.deepEqual(extractTestClaims(text), [], text);
+  }
+  assert.equal(extractTestClaims('All 10 tests passed.').length, 1);
+  assert.equal(extractTestClaims('10 tests passed, 0 failed.').length, 1);
+});
+
 test('isTestRunnerCommand recognizes real test runners including compound lines and skips linters', () => {
   assert.equal(isTestRunnerCommand('npm test'), true);
   assert.equal(isTestRunnerCommand('cd app && NODE_ENV=test pnpm run test:unit'), true);
